@@ -1,6 +1,6 @@
 # Supplier Service: Production Release Guide
 
-_Last updated: 24 December 2026._
+_Last updated: 25 December 2026._
 
 ## Cart holds and confirmed orders
 
@@ -406,6 +406,7 @@ arguments.
 pull requests. A push to the repository's default branch publishes
 `<DOCKER_USERNAME>/<DOCKER_REPOSITORY>:supplier-service-<commit-sha>` to Docker Hub, then updates
 `backend/supplier-service/deployment.yaml` on `main` in `Rahul-Bristlecone/godaampe-infra`.
+The checkout steps initialize the runner workspace with Git's SHA-256 object format to match this repository.
 
 Configure repository secrets `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `DEPLOY_TOKEN`, plus the repository variable
 `DOCKER_REPOSITORY` (the Docker Hub repository name without the username). `DEPLOY_TOKEN` needs permission to push to
