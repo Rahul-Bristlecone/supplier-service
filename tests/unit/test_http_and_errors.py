@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 from flask import abort, request
+from flask.json.provider import DefaultJSONProvider
 from pydantic import Field
 from sqlalchemy import func, select
 
@@ -157,17 +158,22 @@ def test_a_missing_or_malformed_body_is_validated_as_empty(shared_app):
         assert (caught.value.status, caught.value.message) == (400, "name is required.")
 
 
-def test_json_nested_too_deeply_to_read_is_a_malformed_body(shared_app):
-    """Deeper than Python's recursion limit, parsing it is a RecursionError, which get_json(silent=True) doesn't catch:
-    the JSON provider (common/json_provider.py) makes it a ValueError, as for JSON that can't be read, so the body is
-    validated as empty (400) instead of failing the request (500)."""
-    nested = "[" * 5000 + "]" * 5000
-    with shared_app.test_request_context(method="POST", data=nested, content_type="application/json"):
-        with pytest.raises(ApiError) as caught:
-            parse_body(Sample)
-    assert (caught.value.status, caught.value.message) == (400, "name is required.")
+def test_json_parser_recursion_error_is_a_malformed_body(shared_app, monkeypatch):
+    """A parser RecursionError becomes an unreadable body, regardless of Python's nesting limit."""
 
-    response = shared_app.test_client().post("/api/auth/login", data=nested, content_type="application/json")
+    def raise_recursion_error(self, data, **kwargs):
+        raise RecursionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DefaultJSONProvider, "loads", raise_recursion_error)
+        with shared_app.test_request_context(method="POST", data="{}", content_type="application/json"):
+            with pytest.raises(ApiError) as caught:
+                parse_body(Sample)
+        assert (caught.value.status, caught.value.message) == (400, "name is required.")
+
+        response = shared_app.test_client().post(
+            "/api/auth/login", data="{}", content_type="application/json"
+        )
     assert (response.status_code, response.json) == (400, {"message": "email is required."})
 
 
