@@ -404,19 +404,15 @@ arguments.
 
 `.github/workflows/ci-cd.yml` runs the full test suite and builds, health-checks and scans the Docker image on pushes and
 pull requests. A push to the repository's default branch publishes
-`<DOCKER_USERNAME>/<DOCKER_REPOSITORY>:supplier-service-<commit-sha>` to Docker Hub, then updates
-`backend/supplier-service/deployment.yaml` on `main` in `Rahul-Bristlecone/godaampe-infra`.
+`<DOCKER_USERNAME>/<DOCKER_REPOSITORY>:supplier-service-<commit-sha>` to Docker Hub. GitOps manifest updates are
+disabled, so the workflow does not deploy the image to the infrastructure repository.
 The checkout steps seed a valid SHA-256 workspace with the matching `origin` and an empty initial commit; otherwise
 `actions/checkout` would recreate it with its SHA-1 default.
 
-Configure repository secrets `DOCKER_USERNAME`, `DOCKERHUB_TOKEN` and `DEPLOY_TOKEN`, plus the repository variable
+Configure repository secrets `DOCKER_USERNAME` and `DOCKERHUB_TOKEN`, plus the repository variable
 `DOCKER_REPOSITORY` (the Docker Hub repository name without the username). Set `DOCKER_USERNAME` to your Docker Hub
 username and `DOCKERHUB_TOKEN` to a Docker Hub access token with permission to push images. In GitHub, add them under
-**Settings → Secrets and variables → Actions**. `DEPLOY_TOKEN` needs permission to push to the infrastructure
-repository. Its deployment manifest must already use
-`<DOCKER_USERNAME>/<DOCKER_REPOSITORY>` as the image repository. The workflow deliberately fails if the manifest or
-matching image is missing; it does not silently create or guess deployment configuration. Database migrations are
-handled by the infrastructure deployment process, which must apply them before rolling out the image.
+**Settings → Secrets and variables → Actions**. The disabled GitOps steps do not require `DEPLOY_TOKEN`.
 
 ### Windows (waitress)
 
