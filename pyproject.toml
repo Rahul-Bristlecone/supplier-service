@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "supplier-service"
+version = "0.1.0"
+description = "Supplier Portal backend: REST API for suppliers (catalogue, inventory, pricing, retailers, orders, invoices)."
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.1",
+    "flask-sqlalchemy>=3.1",
+    "flask-migrate>=4.1",
+    "sqlalchemy>=2.0",
+    "psycopg2-binary==2.9.10",
+    "pyjwt>=2.10",
+    "pydantic>=2.10",
+    "python-dotenv>=1.0",
+    "pillow>=11",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["supplier_service*"]
+
+[tool.setuptools.package-data]
+# The logo embedded in the emails (common/mail.py), made by eng/Generate-EmailLogo.ps1.
+supplier_service = ["common/godaampe-logo.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
