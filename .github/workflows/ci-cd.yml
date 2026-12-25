@@ -107,12 +107,21 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      - name: Check Docker Hub credentials
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          : "${DOCKER_USERNAME:?Set the DOCKER_USERNAME Actions secret}"
+          : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN Actions secret to a Docker Hub access token}"
+
       - name: Log in to Docker Hub
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: docker/login-action@v2
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Push image
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
