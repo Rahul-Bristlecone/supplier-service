@@ -18,8 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Initialize SHA-256 repository
-        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+      - name: Prepare SHA-256 checkout workspace
+        run: |
+          git init --object-format=sha256 --initial-branch=main "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git -C "$GITHUB_WORKSPACE" -c user.name="GitHub Actions" -c user.email="actions@github.com" commit --allow-empty -m "Initialize checkout workspace"
 
       - name: Check out source
         uses: actions/checkout@v4
@@ -43,8 +46,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Initialize SHA-256 repository
-        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+      - name: Prepare SHA-256 checkout workspace
+        run: |
+          git init --object-format=sha256 --initial-branch=main "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git -C "$GITHUB_WORKSPACE" -c user.name="GitHub Actions" -c user.email="actions@github.com" commit --allow-empty -m "Initialize checkout workspace"
 
       - name: Check out source
         uses: actions/checkout@v4

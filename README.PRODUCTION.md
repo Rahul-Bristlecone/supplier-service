@@ -406,7 +406,8 @@ arguments.
 pull requests. A push to the repository's default branch publishes
 `<DOCKER_USERNAME>/<DOCKER_REPOSITORY>:supplier-service-<commit-sha>` to Docker Hub, then updates
 `backend/supplier-service/deployment.yaml` on `main` in `Rahul-Bristlecone/godaampe-infra`.
-The checkout steps initialize the runner workspace with Git's SHA-256 object format to match this repository.
+The checkout steps seed a valid SHA-256 workspace with the matching `origin` and an empty initial commit; otherwise
+`actions/checkout` would recreate it with its SHA-1 default.
 
 Configure repository secrets `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `DEPLOY_TOKEN`, plus the repository variable
 `DOCKER_REPOSITORY` (the Docker Hub repository name without the username). `DEPLOY_TOKEN` needs permission to push to
