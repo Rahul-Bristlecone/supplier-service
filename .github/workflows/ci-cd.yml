@@ -55,6 +55,12 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Enable ARM64 builds
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -107,6 +113,23 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      - name: Build and check ARM64 runtime
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/arm64 --load -t godaampe/supplier-service:$GITHUB_SHA-arm64 .
+          docker run --rm --platform linux/arm64 --entrypoint python godaampe/supplier-service:$GITHUB_SHA-arm64             -c "import flask, gunicorn, psycopg2, platform; assert platform.machine() == 'aarch64'"
+
+      - name: Scan ARM64 image for critical vulnerabilities
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: aquasecurity/trivy-action@v0.20.0
+        with:
+          image-ref: godaampe/supplier-service:${{ github.sha }}-arm64
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
       - name: Check Docker Hub credentials
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
@@ -134,57 +157,18 @@ jobs:
           : "${DOCKER_USERNAME:?Set the DOCKER_USERNAME secret}"
           : "${DOCKER_REPOSITORY:?Set the DOCKER_REPOSITORY repository variable}"
           image="$DOCKER_USERNAME/$DOCKER_REPOSITORY:$SERVICE_NAME-$GITHUB_SHA"
-          docker tag "godaampe/supplier-service:$GITHUB_SHA" "$image"
-          docker push "$image"
+          docker buildx build --platform linux/amd64,linux/arm64 --push --tag "$image" .
+          docker buildx imagetools inspect --raw "$image" | jq -e '
+            [.manifests[].platform | select(.os == "linux") | .architecture]
+            | contains(["amd64", "arm64"])'
 
-      # - name: Check out GitOps repository
-      #   if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      #   uses: actions/checkout@v4
-      #   with:
-      #     repository: Rahul-Bristlecone/godaampe-infra
-      #     token: ${{ secrets.DEPLOY_TOKEN }}
-      #     ref: main
-      #     path: godaampe-infra
-
-      # - name: Update GitOps image and push
-      #   if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      #   env:
-      #     DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      #     DOCKER_REPOSITORY: ${{ vars.DOCKER_REPOSITORY }}
-      #     SERVICE_NAME: supplier-service
-      #     IMAGE_TAG: supplier-service-${{ github.sha }}
-      #   shell: bash
-      #   run: |
-      #     set -euo pipefail
-      #     : "${DOCKER_USERNAME:?Set the DOCKER_USERNAME secret}"
-      #     : "${DOCKER_REPOSITORY:?Set the DOCKER_REPOSITORY repository variable}"
-      #     manifest="backend/$SERVICE_NAME/deployment.yaml"
-      #     image_repository="$DOCKER_USERNAME/$DOCKER_REPOSITORY"
-      #     new_image="$image_repository:$IMAGE_TAG"
-      #     python - <<'PY'
-      #     import os
-      #     import re
-      #     from pathlib import Path
-
-      #     manifest = Path("godaampe-infra") / "backend" / os.environ["SERVICE_NAME"] / "deployment.yaml"
-      #     if not manifest.is_file():
-      #         raise SystemExit(f"GitOps manifest not found: {manifest}")
-
-      #     image_repository = f'{os.environ["DOCKER_USERNAME"]}/{os.environ["DOCKER_REPOSITORY"]}'
-      #     new_image = f'{image_repository}:{os.environ["IMAGE_TAG"]}'
-      #     pattern = re.compile(r"(?m)^([ \t]*image:[ \t]*)" + re.escape(image_repository) + r":[^\s#]+")
-      #     content = manifest.read_text(encoding="utf-8")
-      #     updated, count = pattern.subn(lambda match: match.group(1) + new_image, content)
-      #     if count == 0:
-      #         raise SystemExit(f"No image using {image_repository} found in {manifest}")
-      #     manifest.write_text(updated, encoding="utf-8")
-      #     PY
-      #     git -C godaampe-infra config user.name "github-actions[bot]"
-      #     git -C godaampe-infra config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      #     git -C godaampe-infra add "$manifest"
-      #     if git -C godaampe-infra diff --cached --quiet; then
-      #       echo "GitOps manifest already uses $new_image."
-      #       exit 0
-      #     fi
-      #     git -C godaampe-infra commit -m "Deploy $new_image"
-      #     git -C godaampe-infra push origin main
+      - name: Notify Oracle GitOps
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ secrets.GITOPS_DISPATCH_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            gh api --method POST repos/Rahul-Bristlecone/GodaamPe-GitOps-Oracle/dispatches -f event_type=portal-image-pushed
+          else
+            echo "Scheduled GitOps reconciliation will pick up this SHA."
+          fi
