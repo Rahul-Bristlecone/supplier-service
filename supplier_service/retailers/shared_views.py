@@ -48,7 +48,8 @@ SELECT s.id           AS supplier_id,
        s.state        AS state,
        s.postal_code  AS postal_code,
        s.country      AS country,
-       s.gst_number   AS gst_number
+       s.gst_number   AS gst_number,
+       s.trading_currency AS trading_currency
 FROM supplier.suppliers s
 WHERE s.email_verified_at IS NOT NULL
 """
@@ -137,6 +138,22 @@ JOIN supplier.orders o ON o.id = i.order_id
 WHERE i.retailer_id IS NOT NULL AND i.ledger_account_id IS NULL AND i.status <> 'Draft'
 """
 
+RETAILER_UPI_PAYEES = """
+CREATE OR REPLACE VIEW public.retailer_upi_payees AS
+SELECT sc.retailer_id, sc.supplier_id, s.upi_id, s.upi_merchant_name
+FROM retailer.supplier_connections sc
+JOIN supplier.suppliers s ON s.id = sc.supplier_id
+WHERE s.deleted_at IS NULL AND s.is_active AND s.email_verified_at IS NOT NULL
+  AND s.upi_id IS NOT NULL AND s.upi_merchant_name IS NOT NULL
+"""
+
+RETAILER_PAYMENT_TERMS = """
+CREATE OR REPLACE VIEW public.retailer_payment_terms AS
+SELECT retailer_id, supplier_id, payment_reminder_days, payment_reminder_since
+FROM supplier.ledger_accounts
+WHERE retailer_id IS NOT NULL AND payment_reminder_days > 0
+"""
+
 # Besides reading the views: the retailer service places orders, cancels pending ones, accepts sent invoices, and
 # redeems connection codes (retailers/connection_codes.py): it finds the code, locks its row, and marks it used. It
 # also tells the supplier of the orders placed and invoices accepted (notifications/service.py): it adds those rows to
@@ -184,8 +201,12 @@ def refresh_shared_views(connection: Connection) -> list[tuple[int, str]]:
     else:
         connection.exec_driver_sql(RETAILER_PRODUCTS)
         views.append("public.retailer_products")
+        connection.exec_driver_sql(RETAILER_UPI_PAYEES)
+        views.append("public.retailer_upi_payees")
     connection.exec_driver_sql(RETAILER_LEDGER)
     views.append("public.retailer_ledger")
+    connection.exec_driver_sql(RETAILER_PAYMENT_TERMS)
+    views.append("public.retailer_payment_terms")
     log.insert(0, (logging.INFO, f"Created or updated view(s): {', '.join(views)}."))
 
     if connection.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": RETAILER_ROLE}) is None:

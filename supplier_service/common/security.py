@@ -64,6 +64,8 @@ def require_supplier() -> None:
         raise ApiError(401, SESSION_EXPIRED)
     if user is None or user.supplier_id != supplier.id or not user.is_active or user.deleted_at is not None:
         raise ApiError(401, SESSION_EXPIRED)
+    from supplier_service.billing import enforce
+    enforce(supplier)
     g.supplier = supplier
     g.user = user
     g.session_id = claims.get("sid")  # None for tokens issued before sessions existed

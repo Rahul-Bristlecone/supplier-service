@@ -1,7 +1,7 @@
 from flask import Blueprint, Response
 from sqlalchemy import select
 
-from supplier_service.auth import email_codes
+from supplier_service.auth import email_codes, upi
 from supplier_service.auth.email_codes import email_not_sent, invalid_code, too_many_requests
 from supplier_service.auth.logo import SHAPE as LOGO_SHAPE
 from supplier_service.auth.models import Supplier, SupplierSession, SupplierUser
@@ -47,6 +47,14 @@ NOT_VERIFIED_SEND_FAILED = "Verify your email address to finish registering. Use
 NOT_VERIFIED_CODE_PENDING = "Verify your email address to finish registering. Enter the code we sent to {email}."
 ALREADY_VERIFIED = "This email address is already verified. Sign in to continue."
 USER_DEACTIVATED = "Your account has been deactivated. Ask the owner of your business."
+
+
+@bp.get("/billing")
+@auth_required
+def billing_status():
+    from supplier_service.billing import status
+
+    return status(current_supplier(), current_user().role == "Owner"), 200, {"Cache-Control": "no-store"}
 
 
 @bp.post("/auth/login")
@@ -184,6 +192,7 @@ def verify_email():
     if not email_codes.check_code(user, email_codes.VERIFY, body.code):
         raise invalid_code()
     supplier.email_verified_at = naive_utcnow()
+    supplier.billing_started_at = supplier.email_verified_at
     db.session.commit()
     return {"email": supplier.email, "supplierCode": supplier.supplier_code}
 
@@ -231,6 +240,7 @@ def confirm_password_reset():
     user.set_password(body.new_password)
     if user.supplier.email_verified_at is None:
         user.supplier.email_verified_at = naive_utcnow()
+        user.supplier.billing_started_at = user.supplier.email_verified_at
         email_codes.discard_codes(user, email_codes.VERIFY)
     revoke_other_sessions(user, keep=None, reason=REVOKED_PASSWORD_RESET)
     db.session.commit()
@@ -273,6 +283,42 @@ def me():
 @auth_required
 def get_profile():
     return profile_json(current_supplier())
+
+
+@bp.get("/supplier/profile/upi")
+@auth_required
+@requires(Permission.PROFILE_EDIT)
+def get_upi():
+    return upi.details(current_supplier()), 200, {"Cache-Control": "no-store"}
+
+
+@bp.post("/supplier/profile/upi/read")
+@auth_required
+@requires(Permission.PROFILE_EDIT)
+def read_upi():
+    return upi.read_qr(parse_body(upi.QrUpload).data), 200, {"Cache-Control": "no-store"}
+
+
+@bp.put("/supplier/profile/upi")
+@auth_required
+@requires(Permission.PROFILE_EDIT)
+def save_upi():
+    body = parse_body(upi.UpiSetup)
+    supplier = current_supplier()
+    supplier.upi_id, supplier.upi_merchant_name = body.upi_id, body.merchant_name
+    response = upi.details(supplier)
+    db.session.commit()
+    return response, 200, {"Cache-Control": "no-store"}
+
+
+@bp.delete("/supplier/profile/upi")
+@auth_required
+@requires(Permission.PROFILE_EDIT)
+def remove_upi():
+    supplier = current_supplier()
+    supplier.upi_id = supplier.upi_merchant_name = None
+    db.session.commit()
+    return "", 204
 
 
 @bp.get("/supplier/profile/logo")

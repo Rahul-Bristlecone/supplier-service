@@ -121,10 +121,22 @@ class ProfileRequest(RequestSchema):
         supplier.gst_number = self.gst_number
 
 
+TRADING_CURRENCIES = ("INR", "USD", "EUR", "GBP", "AED", "CAD", "AUD", "SGD")
+
+
 class RegisterRequest(ProfileRequest):
     company_name: Text = Field(min_length=1, max_length=255)
     email: Text = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=128)
+    trading_currency: Text
+
+    @field_validator("trading_currency")
+    @classmethod
+    def _currency(cls, value):
+        if value not in TRADING_CURRENCIES:
+            raise ValueError("Choose a supported default trading currency.")
+        return value
+
     # Optional: {"contentType": "image/png" | "image/jpeg", "data": "<base64>"}; auth/logo.py has the rules.
     logo: Annotated[Logo | None, BeforeValidator(parse_logo)] = None
     # The privacy policy the person accepted in the app before registering (required), and the "Send me promotional
@@ -140,6 +152,7 @@ class RegisterRequest(ProfileRequest):
     def apply_to(self, supplier: Supplier) -> None:
         super().apply_to(supplier)
         supplier.company_name = self.company_name
+        supplier.trading_currency = self.trading_currency
 
     def apply_consent_to(self, supplier: Supplier, accepted_at: datetime) -> None:
         """Records the consent on the supplier, replacing any from an earlier pending registration."""
@@ -195,6 +208,7 @@ def profile_json(supplier: Supplier) -> dict:
     return {
         "id": supplier.id,
         "supplierCode": supplier.supplier_code,
+        "tradingCurrency": supplier.trading_currency or "INR",
         "companyName": supplier.company_name,
         "contactPerson": supplier.contact_person,
         "email": supplier.email,

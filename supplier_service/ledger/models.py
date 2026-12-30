@@ -56,6 +56,9 @@ class LedgerAccount(BaseModel):
     # whether the printed invoice shows Ship To; and (migration 0035) which side Bill To prints on (BILL_TO_POSITIONS).
     # A new retailer starts on A5, without Ship To, Bill To on the left (migration 0041). The invoice detail sends them
     # for the app's PDF.
+    payment_reminder_days = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    payment_reminder_since = db.Column(db.DateTime(timezone=True))
+    per_invoice_payments = db.Column(db.Boolean, nullable=False, default=False, server_default=false())
     print_layout = db.Column(db.String(2), nullable=False, default="A5", server_default="A5")
     show_ship_to = db.Column(db.Boolean, nullable=False, default=False, server_default=false())
     bill_to_position = db.Column(db.String(5), nullable=False, default="Left", server_default="Left")
@@ -86,4 +89,10 @@ class LedgerEntry(BaseModel):
     # An offline order the supplier invoiced (ledger/offline_invoices.py): voiding the entry cancels the invoice.
     invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), nullable=True, unique=True)
     account = db.relationship("LedgerAccount", backref=db.backref("entries", lazy="dynamic"))
-    invoice = db.relationship("Invoice")
+    invoice = db.relationship("Invoice", foreign_keys=[invoice_id])
+    # A payment targets a billed invoice or an amount-only offline order. invoice_id
+    # above remains unique and is reserved for the original offline debit.
+    payment_invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), index=True)
+    payment_order_id = db.Column(db.Integer, db.ForeignKey("ledger_entries.id"), index=True)
+    payment_invoice = db.relationship("Invoice", foreign_keys=[payment_invoice_id])
+    payment_order = db.relationship("LedgerEntry", remote_side=[id], foreign_keys=[payment_order_id])

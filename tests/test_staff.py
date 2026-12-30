@@ -93,7 +93,7 @@ def test_a_staff_members_email_cant_register_a_business(api, client):
     r = client.post("/api/auth/register", json={
         "companyName": "Ravi Traders", "contactPerson": "Ravi", "email": "ravi@acme.example", "password": PASSWORD,
         "phone": "+91 98765 43210", "address": "1 Road", "city": "Pune", "state": "Maharashtra", "country": "India",
-        "postalCode": "411001", "privacyPolicyVersion": PRIVACY_POLICY_VERSION,
+        "postalCode": "411001", "tradingCurrency": "INR", "privacyPolicyVersion": PRIVACY_POLICY_VERSION,
     })
     assert (r.status_code, r.json["message"]) == (409, "An account with this email already exists.")
 

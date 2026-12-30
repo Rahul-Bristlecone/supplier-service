@@ -210,10 +210,12 @@ def payment_by_salesman(entry: LedgerEntry, retailer: str, user: SupplierUser) -
         return
     db.session.flush()
     mode = PAYMENT_MODES.get(entry.payment_mode, entry.payment_mode)
+    code = user.supplier.trading_currency or "INR"
+    amount = rupees(entry.amount) if code == "INR" else f"{code} {entry.amount:,.2f}"
     _add(
         user.supplier_id, NotificationKind.PAYMENT_RECORDED, Permission.SALESMAN_PAYMENTS,
         f"Payment recorded: {retailer}",
-        f"{user.display_name} recorded a payment of {rupees(entry.amount)} ({mode}) from {retailer}.",
+        f"{user.display_name} recorded a payment of {amount} ({mode}) from {retailer}.",
         actor=user, ledger_entry_id=entry.id,
     )
 

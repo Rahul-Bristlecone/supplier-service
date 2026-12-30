@@ -359,6 +359,8 @@ def test_an_offline_accounts_json_uses_its_own_details():
         "notes": "Pays monthly", "circleId": None, "circleName": None, "locationId": None, "locationName": None,
         "balance": D("950.00"), "lastPaymentDate": "2026-11-04T00:00:00", "lastPaymentAmount": D(100),
         "openingBalance": D(500), "openingBalanceDate": "2026-10-01T00:00:00",
+        "paymentReminderDays": 0,
+        "perInvoicePayments": False,
         "printLayout": "A5", "showShipTo": False, "billToPosition": "Left",  # Customize Retailer's defaults
     }
 

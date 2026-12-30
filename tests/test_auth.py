@@ -46,7 +46,7 @@ def test_register_validation(client):
 
     payload = {"companyName": "X", "contactPerson": "Y", "email": "acme@example.com", "password": PASSWORD,
                "phone": "+91 98765 43210", "address": "A", "city": "C", "state": "S", "country": "IN",
-               "postalCode": "411001", "privacyPolicyVersion": PRIVACY_POLICY_VERSION}
+               "postalCode": "411001", "tradingCurrency": "INR", "privacyPolicyVersion": PRIVACY_POLICY_VERSION}
     assert client.post("/api/auth/register", json=payload).status_code == 409
     weak = client.post("/api/auth/register", json={**payload, "email": "new@example.com", "password": "short"})
     assert weak.status_code == 400 and "at least 8 characters" in weak.json["message"]

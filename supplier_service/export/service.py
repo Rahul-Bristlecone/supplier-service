@@ -149,6 +149,9 @@ def _account(supplier: Supplier, user: SupplierUser) -> list[dict]:
     fields = [
         ("Supplier code", supplier.supplier_code),
         ("Company name", supplier.company_name),
+        ("Trading currency", supplier.trading_currency),
+        ("UPI ID", supplier.upi_id),
+        ("UPI merchant name", supplier.upi_merchant_name),
         ("Contact person", supplier.contact_person),
         ("Email", supplier.email),
         ("Phone", supplier.phone),

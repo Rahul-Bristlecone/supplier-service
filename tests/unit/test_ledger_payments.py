@@ -128,6 +128,7 @@ def test_a_listed_payment_carries_its_details_and_when_it_was_recorded(call, sho
         "reference": "UPI-1", "paymentMode": "Upi",
         "collectedBy": "Ravi", "notes": "Part payment", "debit": 0, "credit": 250.5,
         "balance": None, "isVoided": False, "voidReason": "", "invoiceId": None, "canVoid": True,
+        "paymentFor": None, "paymentInvoiceId": None, "paymentOrderId": None,
         "canEdit": True, "recordedAt": "2026-11-03T04:30:00Z",
     }]
 
@@ -187,6 +188,7 @@ def test_the_last_payment_takes_the_corrected_details(call, last):
         "reference": "UPI-77", "paymentMode": "Upi",
         "collectedBy": "Ravi", "notes": "Recounted", "debit": 0, "credit": 350.01,  # rounded half up to paise
         "balance": None, "isVoided": False, "voidReason": "", "invoiceId": None, "canVoid": True,
+        "paymentFor": None, "paymentInvoiceId": None, "paymentOrderId": None,
     }
     saved = reloaded(last)
     assert (saved.entry_type, saved.amount, saved.entry_date, saved.payment_mode) == (
