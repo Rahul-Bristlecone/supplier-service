@@ -62,9 +62,33 @@ def test_create_product_records_opening_stock(api):
     assert [(h["type"], h["quantity"], h["balanceAfter"]) for h in history] == [("StockAdded", 25, 25)]
 
 
+def test_package_details_round_trip_without_changing_stock(api):
+    body = {"productCode": "P1", "name": "Cola", "categoryId": api.category()["id"], "unitOfMeasure": "Bottle", "initialStock": 7}
+    package = {"measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml"}
+    assert api.post("/api/products", body).status_code == 400
+    created = api.post("/api/products", {**body, **package})
+    assert created.status_code == 201
+    url = f"/api/products/{created.json['id']}"
+    assert package.items() <= api.get("/api/products").json["items"][0].items()
+    assert api.put(url, body).status_code == 400
+    for missing in package:
+        incomplete = {key: value for key, value in package.items() if key != missing}
+        assert api.put(url, {**body, **incomplete}).status_code == 400
+    changed = {"measurementType": "Weight", "packageQuantity": 1.125, "packageUom": "kg"}
+    product = api.put(url, {**body, **changed}).json
+    assert changed.items() <= product.items()
+    assert (product["unitOfMeasure"], product["currentStock"]) == ("Bottle", 7)
+    for bad in ({"measurementType": None}, {**package, "packageUom": "kg"},
+                {"measurementType": "Count", "packageQuantity": 1.5, "packageUom": "Box"},
+                *({**package, "packageQuantity": q} for q in (0, -1, None, True, 0.0001, 1_000_000_000))):
+        assert api.put(url, {**body, **bad}).status_code == 400
+    assert changed.items() <= api.get("/api/products").json["items"][0].items()
+    assert api.put(url, {**body, **dict.fromkeys(package)}).status_code == 400
+
+
 def test_product_validation(api):
     category = api.category()
-    body = {"productCode": "P1", "name": "Cola", "categoryId": category["id"], "unitOfMeasure": "Bottle"}
+    body = {"productCode": "P1", "name": "Cola", "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "categoryId": category["id"], "unitOfMeasure": "Bottle"}
     assert api.post("/api/products", body).status_code == 201
     assert api.post("/api/products", {**body, "productCode": "p1"}).status_code == 409
     assert api.post("/api/products", {**body, "productCode": "P2", "categoryId": 999}).json["message"] == "Category not found."
@@ -74,7 +98,7 @@ def test_product_validation(api):
 
 def test_product_barcode_is_optional_and_unique(api):
     category = api.category()
-    body = {"productCode": "P1", "name": "Cola", "categoryId": category["id"], "unitOfMeasure": "Bottle", "barcode": "8901234567890"}
+    body = {"productCode": "P1", "name": "Cola", "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "categoryId": category["id"], "unitOfMeasure": "Bottle", "barcode": "8901234567890"}
     cola = api.post("/api/products", body).json
     assert cola["barcode"] == "8901234567890"
     assert api.post("/api/products", {**body, "productCode": "P2", "barcode": "  "}).json["barcode"] is None

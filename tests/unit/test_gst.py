@@ -98,7 +98,7 @@ def test_a_gst_rate_outside_0_to_100_or_finer_than_paise_is_refused(value):
 
 
 def product_body(category, **changes) -> dict:
-    return {"productCode": "TEA", "name": "Tea", "categoryId": category.id, "unitOfMeasure": "pcs"} | changes
+    return {"productCode": "TEA", "name": "Tea", "categoryId": category.id, "measurementType": "Count", "packageQuantity": 1, "packageUom": "Piece", "unitOfMeasure": "pcs"} | changes
 
 
 def test_a_new_product_is_at_18_percent_unless_it_says(call, supplier):

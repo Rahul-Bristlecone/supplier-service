@@ -128,7 +128,7 @@ def cola(supplier):
 
 def product_body(**changes) -> dict:
     return {"productCode": "COLA", "name": "Cola", "categoryId": None, "unitOfMeasure": "pcs",
-            "barcode": "8901000000017", "status": "Active"} | changes
+            "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "barcode": "8901000000017", "status": "Active"} | changes
 
 
 def test_a_product_can_be_edited(call, supplier, cola):
@@ -141,7 +141,7 @@ def test_a_product_can_be_edited(call, supplier, cola):
     assert response.status_code == 200, response.json
     assert response.json == {
         "id": cola.id, "productCode": "COLA-500", "name": "Cola 500 ml", "description": "Chilled",
-        "categoryId": snacks.id, "categoryName": "Snacks", "unitOfMeasure": "Bottle", "barcode": "8901000000024",
+        "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "categoryId": snacks.id, "categoryName": "Snacks", "unitOfMeasure": "Bottle", "barcode": "8901000000024",
         "batchNumber": None, "expiryType": None, "expiryDate": None, "currentStock": 40, "available": 40, "reorderLevel": 10, "isLowStock": False,
         "gstRate": 18.0, "status": "Inactive",
         "imageUrl": None, "thumbnailUrl": None, "contents": [],

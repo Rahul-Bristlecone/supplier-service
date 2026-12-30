@@ -94,7 +94,7 @@ class Api:
         r = self.post(
             "/api/products",
             {"productCode": code, "name": name, "description": "", "categoryId": category_id,
-             "unitOfMeasure": "Bottle", "initialStock": stock, "status": "Active"},
+             "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": "Bottle", "initialStock": stock, "status": "Active"},
         )
         assert r.status_code == 201, r.json
         return r.json

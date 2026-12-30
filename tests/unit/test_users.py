@@ -55,6 +55,7 @@ def test_the_owner_adds_a_user_who_can_sign_in_at_once(call, supplier, client):
     # Staff don't verify their email: the owner's verified business covers them.
     login = client.post("/api/auth/login", json={"email": "ravi@acme.example", "password": PASSWORD})
     assert login.status_code == 200 and login.json["user"]["role"] == "Packer"
+    assert login.json["firstOwnerLogin"] is False
 
 
 @pytest.mark.parametrize("role", ["Manager", "Packer", "Receptionist", "Accountant"])

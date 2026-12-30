@@ -112,7 +112,8 @@ def time_passes(**delta) -> None:
 def test_login_returns_a_refresh_token(app, client):
     register(client)
     body = sign_in(client)
-    assert set(body) == {"token", "expiresAt", "refreshToken", "refreshTokenExpiresAt", "supplier", "user"}
+    assert set(body) == {"token", "expiresAt", "refreshToken", "refreshTokenExpiresAt", "supplier", "user", "firstOwnerLogin"}
+    assert body["firstOwnerLogin"] is True
     # The person who registered is the business's Owner, named after the contact person.
     assert {k: body["user"][k] for k in ("email", "displayName", "role", "isActive")} == {
         "email": "acme@example.com", "displayName": "Asha Verma", "role": "Owner", "isActive": True,
@@ -121,6 +122,15 @@ def test_login_returns_a_refresh_token(app, client):
     assert body["refreshTokenExpiresAt"].endswith("Z") and body["refreshTokenExpiresAt"] > body["expiresAt"]
     claims = jwt.decode(body["token"], app.config["JWT_SECRET_KEY"], algorithms=["HS256"])
     assert claims["sid"] == body["refreshToken"].split(".")[0]
+
+
+def test_only_the_first_successful_owner_login_offers_sharing(client):
+    register(client)
+    assert client.post("/api/auth/login", json={"email": "acme@example.com", "password": "wrong"}).status_code == 401
+    first = sign_in(client)
+    assert first["firstOwnerLogin"] is True
+    assert refresh(client, first["refreshToken"]).json["firstOwnerLogin"] is False
+    assert sign_in(client)["firstOwnerLogin"] is False
 
 
 def test_refreshing_returns_a_new_pair_of_tokens(client):

@@ -697,7 +697,7 @@ def test_raising_the_reorder_level_tells_nothing(call, supplier):
     cola = make_product(supplier, "COLA", name="Cola 500ml", stock=15, category=category)
 
     response = call("PUT", f"/api/products/{cola.id}", {
-        "productCode": "COLA", "name": "Cola 500ml", "categoryId": category.id, "unitOfMeasure": "pcs",
+        "productCode": "COLA", "name": "Cola 500ml", "categoryId": category.id, "measurementType": "Count", "packageQuantity": 1, "packageUom": "Piece", "unitOfMeasure": "pcs",
         "status": "Active", "reorderLevel": 20,
     })
 
