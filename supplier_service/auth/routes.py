@@ -79,8 +79,13 @@ def login():
         else:
             message = NOT_VERIFIED_SEND_FAILED
         raise ApiError(403, message.format(email=user.email), code="email_not_verified")
+    # Serialize simultaneous first logins across devices without locking during password verification.
+    first_owner_login = False
+    if user.role == Role.OWNER and user.last_sign_in_at is None:
+        db.session.refresh(user, attribute_names=["last_sign_in_at"], with_for_update=True)
+        first_owner_login = user.last_sign_in_at is None
     user.last_sign_in_at = naive_utcnow()
-    payload = _signed_in(start_session(user))
+    payload = _signed_in(start_session(user), first_owner_login=first_owner_login)
     db.session.commit()
     return payload
 
@@ -104,11 +109,12 @@ def logout():
     return "", 204
 
 
-def _signed_in(session: SupplierSession) -> dict:
+def _signed_in(session: SupplierSession, *, first_owner_login: bool = False) -> dict:
     """Login and refresh responses: the client's LoginResponse. `user` carries the role, so a client that refreshes
     learns of a role change."""
     token, expires_at = issue_token(session.user, session.public_id)
     return {
+        "firstOwnerLogin": first_owner_login,
         "token": token,
         "expiresAt": iso_timestamp(expires_at),
         "refreshToken": refresh_token(session),

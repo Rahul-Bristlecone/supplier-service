@@ -63,7 +63,7 @@ def storage(app) -> LocalImageStorage:
 
 
 def product(**changes) -> dict:
-    return {"productCode": "P-001", "name": "Cola 500ml", "categoryId": 1} | changes
+    return {"productCode": "P-001", "name": "Cola 500ml", "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "categoryId": 1} | changes
 
 
 def test_product_codes_are_trimmed_and_upper_cased():

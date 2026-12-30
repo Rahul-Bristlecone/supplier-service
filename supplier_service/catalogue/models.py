@@ -34,6 +34,9 @@ class Product(BaseModel):
     description = db.Column(db.Text, nullable=True)
     category_id = db.Column(db.Integer, db.ForeignKey("categories.id"), nullable=True)
     unit_of_measure = db.Column(db.String(64), nullable=False, default="pcs")
+    measurement_type = db.Column(db.String(12))
+    package_quantity = db.Column(db.Numeric(12, 3))
+    package_uom = db.Column(db.String(12))
     barcode = db.Column(db.String(128), nullable=True, unique=True, index=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     # Low stock at or below this many available (inventory/service.py:is_low_stock): the app shows the code in red.

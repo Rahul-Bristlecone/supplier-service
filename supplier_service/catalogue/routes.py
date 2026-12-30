@@ -302,6 +302,9 @@ def _apply_product(product: Product, body: ProductRequest) -> Category:
     product.description = body.description
     product.category = category
     product.unit_of_measure = body.unit_of_measure
+    product.measurement_type = body.measurement_type
+    product.package_quantity = body.package_quantity
+    product.package_uom = body.package_uom
     product.barcode = body.barcode
     product.is_active = body.status == "Active"
     if body.reorder_level is not None:

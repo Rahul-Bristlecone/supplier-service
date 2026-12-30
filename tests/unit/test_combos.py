@@ -45,7 +45,7 @@ def edit(call, shelf, product, contents=..., **fields):
     """PUT the product as it is, with these contents (left out when not given) and any field changed."""
     body = {
         "productCode": product.product_code, "name": product.product_name, "categoryId": shelf.category.id,
-        "unitOfMeasure": "pcs", "status": "Active",
+        "measurementType": "Count", "packageQuantity": 1, "packageUom": "Piece", "unitOfMeasure": "pcs", "status": "Active",
     } | fields
     if contents is not ...:
         body["contents"] = contents
@@ -95,7 +95,7 @@ def add(call, shelf, code, initial_stock, contents, **fields):
     """POST a new product with this Initial Stock and these contents."""
     return call("POST", "/api/products", {
         "productCode": code, "name": "Travel duo", "categoryId": shelf.category.id, "initialStock": initial_stock,
-        "contents": contents,
+        "measurementType": "Count", "packageQuantity": 1, "packageUom": "Piece", "contents": contents,
     } | fields)
 
 

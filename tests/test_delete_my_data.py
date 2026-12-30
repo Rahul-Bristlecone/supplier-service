@@ -242,7 +242,7 @@ def business(app, client):
     def product(code, stock, barcode=None, contents=None):
         return ok(owner.post("/api/products", {
             "productCode": code, "name": code.title(), "description": f"{code.title()}, described", "barcode": barcode,
-            "categoryId": soft["id"], "unitOfMeasure": "Bottle", "initialStock": stock, "status": "Active",
+            "categoryId": soft["id"], "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": "Bottle", "initialStock": stock, "status": "Active",
             "contents": contents,
         }), 201)
 

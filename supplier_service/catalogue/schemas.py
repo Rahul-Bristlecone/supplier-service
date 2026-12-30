@@ -12,6 +12,13 @@ from supplier_service.inventory.combos import MAX_PART_QUANTITY, MAX_PARTS, Part
 from supplier_service.invoices.gst import RATE_MESSAGE, checked_rate
 from supplier_service.inventory.service import MAX_ADJUSTMENT, stock_json
 
+PACKAGE_UNITS = {
+    "Weight": ("g", "kg", "tonne"),
+    "Volume": ("ml", "L", "kL"),
+    "Length": ("cm", "m", "ft", "inch"),
+    "Count": ("Piece", "pack", "Box", "carton", "packet", "bag", "Can", "Bottle"),
+}
+
 PRODUCT_CODE_RULE = re.compile(r"^[A-Za-z0-9\-_]{2,64}$")
 HSN_CODE_RULE = re.compile(r"^[0-9]{4,8}$")
 HSN_CODE_MESSAGE = "HSN code must be 4 to 8 digits."
@@ -59,6 +66,9 @@ class ProductRequest(RequestSchema):
     description: OptionalText = None
     category_id: int
     unit_of_measure: Text = Field(default="pcs", min_length=1, max_length=64)
+    measurement_type: Text = Field(min_length=1, max_length=12)
+    package_quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    package_uom: Text = Field(min_length=1, max_length=12)
     initial_stock: Quantity = Field(default=0, ge=0, le=MAX_ADJUSTMENT)  # only used on create
     status: RecordStatus = "Active"
     barcode: OptionalText = Field(default=None, max_length=128)
@@ -75,6 +85,14 @@ class ProductRequest(RequestSchema):
     # What's in one, for a combo the supplier packs from other products (inventory/combos.py:set_contents). Left out or
     # null: none for a new product, unchanged on an update; empty: an ordinary product.
     contents: list[ContentLineRequest] | None = None
+
+    @model_validator(mode="after")
+    def _package(self):
+        if self.package_uom not in PACKAGE_UNITS.get(self.measurement_type, ()):
+            raise ValueError("Choose a package UOM for the measurement type.")
+        if self.measurement_type == "Count" and self.package_quantity != int(self.package_quantity):
+            raise ValueError("Enter a whole number for Count.")
+        return self
 
     @field_validator("contents")
     @classmethod
@@ -156,6 +174,11 @@ def product_json(
         "categoryId": product.category_id or 0,
         "categoryName": category_name or "",
         "unitOfMeasure": product.unit_of_measure,
+        **({
+            "measurementType": product.measurement_type,
+            "packageQuantity": product.package_quantity,
+            "packageUom": product.package_uom,
+        } if product.measurement_type else {}),
         "barcode": product.barcode,
         "batchNumber": product.batch_number,
         "expiryType": product.expiry_type,

@@ -21,7 +21,7 @@ def test_low_means_available_at_or_below_the_reorder_level(available, level, low
 
 
 def product_body(category, **fields) -> dict:
-    return {"productCode": "TEA-01", "name": "Tea", "categoryId": category.id, "unitOfMeasure": "Box", "status": "Active", **fields}
+    return {"productCode": "TEA-01", "name": "Tea", "categoryId": category.id, "measurementType": "Count", "packageQuantity": 1, "packageUom": "Piece", "unitOfMeasure": "Box", "status": "Active", **fields}
 
 
 def test_a_new_product_has_a_reorder_level_of_10_unless_given(call, supplier):

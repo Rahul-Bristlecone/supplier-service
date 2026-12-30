@@ -85,7 +85,7 @@ def test_a_subcategory_without_an_hsn_code_uses_its_parents(api, order):
     for product_id, category in ((order["cola"], soft), (order["chips"], juices)):
         product = _product(api, product_id)
         body = {"productCode": product["productCode"], "name": product["name"], "categoryId": category["id"],
-                "unitOfMeasure": product["unitOfMeasure"]}
+                "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": product["unitOfMeasure"]}
         assert api.put(f"/api/products/{product_id}", body).status_code == 200
 
     invoice = api.post("/api/invoices", {"orderId": order["id"], "lines": _all_lines(order)}).json
@@ -387,7 +387,7 @@ def test_edit_order_over_ships_and_adds_products(app, api, order):
     api.put(f"/api/pricegroups/{standard['id']}/prices/{water['id']}", {"price": 2.5})
     unpriced = api.product("NOPRICE", "Unpriced", stock=5)
     old = api.post("/api/products", {"productCode": "OLD", "name": "Old", "description": "", "categoryId": water["categoryId"],
-                                     "unitOfMeasure": "Bottle", "initialStock": 5, "status": "Inactive"})
+                                     "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": "Bottle", "initialStock": 5, "status": "Inactive"})
     assert old.status_code == 201, old.json
 
     def lookup(code):
@@ -460,10 +460,10 @@ def test_edit_order_suggests_the_products_it_can_add_as_the_supplier_types(app, 
     juice = api.product("JUICE", "Orange Juice", stock=5)
     unpriced = api.product("NOPRICE", "Unpriced", stock=0)
     old = api.post("/api/products", {"productCode": "OLD", "name": "Old Water", "description": "", "categoryId": water["categoryId"],
-                                     "unitOfMeasure": "Bottle", "initialStock": 5, "status": "Inactive"})
+                                     "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": "Bottle", "initialStock": 5, "status": "Inactive"})
     assert old.status_code == 201, old.json
     scanned = api.post("/api/products", {"productCode": "SODA", "name": "Soda", "description": "", "categoryId": water["categoryId"],
-                                         "unitOfMeasure": "Bottle", "initialStock": 8, "status": "Active", "barcode": "8901234567890"})
+                                         "measurementType": "Volume", "packageQuantity": 500, "packageUom": "ml", "unitOfMeasure": "Bottle", "initialStock": 8, "status": "Active", "barcode": "8901234567890"})
     assert scanned.status_code == 201, scanned.json
     for group, product, price in ((standard, water, 2.5), (gold, water, 2), (standard, juice, 3)):
         api.put(f"/api/pricegroups/{group['id']}/prices/{product['id']}", {"price": price})
