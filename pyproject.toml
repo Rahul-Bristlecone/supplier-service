@@ -17,6 +17,8 @@ dependencies = [
     "pydantic>=2.10",
     "python-dotenv>=1.0",
     "pillow>=11",
+    "qrcode==8.3.1",
+    "zxing-cpp==3.2.3",
 ]
 
 [project.optional-dependencies]
