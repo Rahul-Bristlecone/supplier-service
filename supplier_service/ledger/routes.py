@@ -32,7 +32,8 @@ from supplier_service.invoices.models import Invoice, InvoiceLine, InvoiceStatus
 from supplier_service.invoices.routes import invoice_detail_json
 from supplier_service.invoices.schemas import EWayBillNumber
 from supplier_service.ledger import offline_invoices
-from supplier_service.ledger.models import EntryType, LedgerAccount, LedgerEntry
+from supplier_service.ledger.models import ONLINE_ORDER, EntryType, LedgerAccount, LedgerEntry
+from supplier_service.ledger.reconciliation import reconcile
 from supplier_service.ledger.schemas import (
     AccountRequest,
     CustomizationRequest,
@@ -328,9 +329,7 @@ def update_account(account_id: int):
 @bp.put("/ledger/accounts/<int:account_id>/customization")
 @requires(Permission.LEDGER_EDIT)
 def customize_account(account_id: int):
-    """Customize Retailer: the retailer's own settings, online or offline. For now Printing: printLayout (A4 or A5),
-    showShipTo and billToPosition (Right or Left), which the invoice detail carries for the app's PDF. Returns the
-    account."""
+    """Save payment and printing preferences for one online or offline retailer."""
     body = parse_body(CustomizationRequest)
     account = _owned_account(account_id)
     body.apply_to(account)
@@ -400,7 +399,8 @@ def account_statement(account_id: int):
         .where(LedgerEntry.account_id == account.id, *in_dates)
         # An invoiced offline order's description names its order: load those invoices, with their orders, in one
         # query, not two per entry.
-        .options(selectinload(LedgerEntry.invoice).joinedload(Invoice.order))
+        .options(selectinload(LedgerEntry.invoice).joinedload(Invoice.order),
+                 selectinload(LedgerEntry.payment_invoice), selectinload(LedgerEntry.payment_order))
     )
     for entry in entries:
         first = entry.entry_type == EntryType.OPENING_BALANCE
@@ -428,11 +428,16 @@ def account_statement(account_id: int):
         opening = balance = ZERO
     else:
         opening = balance = totals(supplier_id, end=start, account_id=account.id)[account.id].net
+    # Current allocations include payments outside the displayed period.
+    paid = reconcile(account).paid if account.per_invoice_payments else {}
     debits = credits = ZERO
     items = []
     for _, build, arguments in rows:
         item = build(*arguments)
         if not item["isVoided"]:
+            if account.per_invoice_payments and item["kind"] in (ONLINE_ORDER, EntryType.OFFLINE_ORDER):
+                key = (item["invoiceId"], None) if item["invoiceId"] else (None, item["id"])
+                item["paidAmount"] = paid.get(key, ZERO)
             debits += item["debit"]
             credits += item["credit"]
             balance += item["debit"] - item["credit"]
@@ -448,6 +453,41 @@ def account_statement(account_id: int):
         "closingBalance": balance,
         "entries": items,
     }
+
+
+def _check_allocation(account, invoice_id, order_id, amount, previous=ZERO, expected_balance=None):
+    """The account is locked first. Validate against current invoice and account headroom."""
+    account_id = account.id
+    if invoice_id is not None:
+        total = db.session.scalar(
+            select(Invoice.grand_total).join(LedgerAccount, _invoice_account_match())
+            .where(LedgerAccount.id == account_id, Invoice.id == invoice_id,
+                   Invoice.status.notin_((InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)))
+            .with_for_update(of=Invoice)
+        )
+    else:
+        total = db.session.scalar(
+            select(LedgerEntry.amount).filter_by(id=order_id, account_id=account_id, entry_type=EntryType.OFFLINE_ORDER,
+                                                 invoice_id=None, voided_at=None).with_for_update()
+        )
+    if total is None:
+        raise ApiError(400, "Choose an active invoice or order for this retailer.")
+    allocation = reconcile(account)
+    due = allocation.remaining.get((invoice_id, order_id))
+    if due is None:
+        raise ApiError(400, "Choose an active invoice or order for this retailer.")
+    # An edit replaces the old payment. Corrections may reduce it even on an account in credit.
+    limit = previous + min(due, max(ZERO, allocation.balance))
+    if limit <= ZERO:
+        raise ApiError(409, "Payment for this invoice is already made.")
+    if amount > limit:
+        raise ApiError(400, "Payment exceeds the remaining amount on this invoice.")
+    _check_balance(expected_balance, allocation.balance)
+
+
+def _check_balance(expected, actual):
+    if expected is not None and actual != expected:
+        raise ApiError(409, "The outstanding balance changed. Refresh the ledger before recording payment.")
 
 
 @bp.post("/ledger/accounts/<int:account_id>/entries")
@@ -467,7 +507,19 @@ def add_entry(account_id: int):
         if db.session.scalar(existing) is not None:
             raise ApiError(400, "This retailer already has an opening balance. Void it to enter a different one.")
     payment = body.entry_type == EntryType.PAYMENT
+    if payment:
+        db.session.refresh(account, ["per_invoice_payments"], with_for_update=True)
+        if body.payment_invoice_id or body.payment_order_id:
+            if not account.per_invoice_payments:
+                raise ApiError(400, "Per-invoice payments are disabled for this retailer.")
+            _check_allocation(account, body.payment_invoice_id, body.payment_order_id, amount,
+                              expected_balance=body.expected_balance)
+        elif body.expected_balance is not None:
+            # A stale bulk payment must not silently turn into an advance.
+            _check_balance(body.expected_balance, totals(account.supplier_id, account_id=account.id)[account.id].net)
     entry = LedgerEntry(
+        payment_invoice_id=body.payment_invoice_id,
+        payment_order_id=body.payment_order_id,
         account_id=account.id,
         entry_type=body.entry_type,
         entry_date=body.entry_date,
@@ -490,7 +542,7 @@ def void_entry(entry_id: int):
     """A wrong entry stays visible with the reason, but no longer counts. Voiding an invoiced offline order cancels
     its invoice (and returns its stock), which takes the right to send invoices."""
     body = parse_body(VoidRequest)
-    entry = _owned_entry(entry_id)
+    entry = _owned_entry(entry_id, lock=True)
     if entry.voided_at is not None:
         raise ApiError(400, "This entry is already voided.")
     if entry.invoice_id is not None:
@@ -567,6 +619,7 @@ def account_payments(account_id: int):
     payments = _counted_payments(account.id)
     total = db.session.scalar(select(func.count()).select_from(payments.subquery()))
     items = []
+    payments = payments.options(selectinload(LedgerEntry.payment_invoice), selectinload(LedgerEntry.payment_order))
     for index, entry in enumerate(db.session.scalars(payments.order_by(*LATEST_PAYMENT_FIRST).limit(limit))):
         item = entry_json(entry)
         item["canEdit"] = index == 0
@@ -587,7 +640,10 @@ def update_payment(entry_id: int):
     last = db.session.scalar(_counted_payments(entry.account_id).order_by(*LATEST_PAYMENT_FIRST).limit(1))
     if entry.voided_at is not None or last is None or last.id != entry.id:
         raise ApiError(400, "Only the last payment can be edited.")
-    entry.amount = _checked_amount(body.amount)
+    amount = _checked_amount(body.amount)
+    if entry.payment_invoice_id or entry.payment_order_id:
+        _check_allocation(entry.account, entry.payment_invoice_id, entry.payment_order_id, amount, entry.amount)
+    entry.amount = amount
     _check_not_future(body.entry_date)
     entry.entry_date = body.entry_date
     entry.payment_mode = body.payment_mode
@@ -615,6 +671,11 @@ def _owned_entry(entry_id: int, *, lock: bool = False) -> LedgerEntry:
         .join(LedgerEntry.account)
         .where(LedgerEntry.id == entry_id, LedgerAccount.supplier_id == current_supplier().id)
     )
+    if lock:
+        # Serialize edits and reversals with payments on the same account, including other invoices.
+        db.session.scalar(select(LedgerAccount.id).join(LedgerEntry, LedgerAccount.id == LedgerEntry.account_id)
+                          .where(LedgerEntry.id == entry_id, LedgerAccount.supplier_id == current_supplier().id)
+                          .with_for_update(of=LedgerAccount))
     entry = db.session.scalar(query.with_for_update(of=LedgerEntry) if lock else query)
     if entry is None:
         raise not_found()

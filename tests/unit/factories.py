@@ -4,7 +4,7 @@ test sees the rows the way it would in a request. Call them inside the `app` fix
 Also reloaded(), a row read again, and validation_message(), the API's error message for a request body."""
 
 import itertools
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -51,6 +51,7 @@ def make_supplier(
         supplier_code=code or f"GDP-TEST-{n:04d}", company_name=company, contact_person="Asha Verma",
         email=f"supplier{n}@example.com", phone="+91 98765 43210", address="42 Industrial Estate",
         city="Pune", state="Maharashtra", country="India", postal_code="411001",
+        billing_started_at=datetime.now(timezone.utc) if verified else None,
         is_active=active, email_verified_at=datetime(2026, 11, 1) if verified else None,
     )
     db.session.add(supplier)

@@ -65,7 +65,7 @@ def registration(**changes) -> dict:
         "companyName": "Acme Traders", "contactPerson": "Asha Verma", "email": "asha@example.com",
         "password": "Password1", "phone": "+91 98765 43210", "address": "42 Industrial Estate", "city": "Pune",
         "state": "Maharashtra", "country": "India", "postalCode": "411001", "gstNumber": None,
-        "privacyPolicyVersion": "2026-11-23",
+        "tradingCurrency": "INR", "privacyPolicyVersion": "2026-11-23",
     }
     return payload | changes
 

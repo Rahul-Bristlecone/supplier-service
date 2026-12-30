@@ -27,10 +27,15 @@ OWNER_ONLY_MESSAGES = {
 }
 
 ROUTES: dict[tuple[str, str], str | None] = {
+    ("GET", "/api/billing"): None,
     ("GET", "/api/auth/me"): None,
     ("POST", "/api/auth/change-password"): None,
     ("GET", "/api/supplier/profile"): None,
     ("GET", "/api/supplier/profile/logo"): None,
+    ("GET", "/api/supplier/profile/upi"): P.PROFILE_EDIT,
+    ("POST", "/api/supplier/profile/upi/read"): P.PROFILE_EDIT,
+    ("PUT", "/api/supplier/profile/upi"): P.PROFILE_EDIT,
+    ("DELETE", "/api/supplier/profile/upi"): P.PROFILE_EDIT,
     ("PUT", "/api/supplier/profile/logo"): P.PROFILE_EDIT,
     ("DELETE", "/api/supplier/profile/logo"): P.PROFILE_EDIT,
     ("PUT", "/api/supplier/profile"): P.PROFILE_EDIT,

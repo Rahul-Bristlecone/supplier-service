@@ -221,6 +221,7 @@ def _close_business(supplier_id: int, now) -> list[str]:
         .where(Supplier.id == supplier_id)
         .values(
             contact_person="", phone="", email=supplier_placeholder_email(supplier_id), logo=None,
+            upi_id=None, upi_merchant_name=None,
             logo_content_type=None, privacy_policy_version=None, privacy_policy_accepted_at=None,
             marketing_opt_in=False, is_active=False, deleted_at=now,
         )

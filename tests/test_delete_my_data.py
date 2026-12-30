@@ -687,7 +687,8 @@ def test_migration_0027_leaves_the_views_as_shared_views_defines_them():
     migration = _migration("0027")
     view = "CREATE OR REPLACE VIEW public.{} AS "
 
-    assert _sql(view.format("retailer_supplier_directory") + migration._DIRECTORY_NEW) == _sql(SUPPLIER_DIRECTORY)
+    directory = migration._DIRECTORY_NEW.replace("AS gst_number", "AS gst_number, s.trading_currency AS trading_currency")
+    assert _sql(view.format("retailer_supplier_directory") + directory) == _sql(SUPPLIER_DIRECTORY)
     # Revision 0045 appends reorder_level to allow confirmed checkout to detect low-stock crossings.
     expected = migration._PRODUCTS_NEW.replace("AS is_active", "AS is_active, p.reorder_level AS reorder_level")
     assert _sql(view.format("retailer_products") + expected) == _sql(RETAILER_PRODUCTS)

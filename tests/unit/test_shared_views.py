@@ -17,7 +17,9 @@ from supplier_service.ledger.service import ensure_online_accounts, totals
 from supplier_service.retailers.shared_views import (
     GRANTS,
     RETAILER_LEDGER,
+    RETAILER_PAYMENT_TERMS,
     RETAILER_PRODUCTS,
+    RETAILER_UPI_PAYEES,
     SUPPLIER_DIRECTORY,
     refresh_shared_views,
     should_refresh,
@@ -71,12 +73,12 @@ def retailer_script() -> list[str]:
 
 def test_the_views_match_the_retailer_services_script(retailer_script):
     views = [s for s in retailer_script if s.startswith("CREATE OR REPLACE VIEW")]
-    assert views == statements(SUPPLIER_DIRECTORY) + statements(RETAILER_PRODUCTS) + statements(RETAILER_LEDGER)
+    assert views == statements(SUPPLIER_DIRECTORY) + statements(RETAILER_PRODUCTS) + statements(RETAILER_LEDGER) + statements(RETAILER_PAYMENT_TERMS) + statements(RETAILER_UPI_PAYEES)
 
 
 def test_the_grants_match_the_retailer_services_script(retailer_script):
     view_grant = (
-        "GRANT SELECT ON public.retailer_supplier_directory, public.retailer_products, public.retailer_ledger TO retailer_svc"
+        "GRANT SELECT ON public.retailer_supplier_directory, public.retailer_products, public.retailer_upi_payees, public.retailer_ledger, public.retailer_payment_terms TO retailer_svc"
     )
     assert {s for s in retailer_script if s.startswith("GRANT")} == {*GRANTS, view_grant}
 
@@ -147,9 +149,15 @@ def test_the_catalogue_leaves_out_closed_suppliers():
     assert products.endswith("WHERE s.deleted_at IS NULL")
 
 
+def test_payee_details_are_connection_scoped_and_not_in_the_directory():
+    assert "upi_id" not in SUPPLIER_DIRECTORY
+    assert "sc.retailer_id, sc.supplier_id" in RETAILER_UPI_PAYEES
+    assert "s.deleted_at IS NULL AND s.is_active" in RETAILER_UPI_PAYEES
+
+
 def test_the_retailer_service_cant_see_registration_consent():
     # Migration 0026's columns are in no view, and no grant reaches the suppliers table itself.
-    shared = " ".join([SUPPLIER_DIRECTORY, RETAILER_PRODUCTS, RETAILER_LEDGER, *GRANTS])
+    shared = " ".join([SUPPLIER_DIRECTORY, RETAILER_PRODUCTS, RETAILER_LEDGER, RETAILER_PAYMENT_TERMS, RETAILER_UPI_PAYEES, *GRANTS])
     for column in ("privacy_policy_version", "privacy_policy_accepted_at", "marketing_opt_in"):
         assert column not in shared
     assert "supplier.suppliers" not in " ".join(GRANTS)

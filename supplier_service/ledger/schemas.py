@@ -2,10 +2,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from supplier_service.circles.models import Circle, CircleLocation
 from supplier_service.circles.service import area_json
+from supplier_service.common.base_model import utcnow
 from supplier_service.common.http import CalendarDate, OptionalText, RequestSchema, Text, iso_calendar_date
 from supplier_service.invoices.models import Invoice
 from supplier_service.ledger.models import (
@@ -45,9 +46,18 @@ BILL_TO_POSITION_MESSAGE = "Choose Right or Left for where Bill To prints."
 class CustomizationRequest(RequestSchema):
     """Customize Retailer. Each setting is optional: one left out keeps its value."""
 
+    payment_reminder_days: Literal[0, 30, 60, 90, 180] | None = None
+    per_invoice_payments: StrictBool | None = None
     print_layout: str | None = None
     show_ship_to: object = None  # checked below: only JSON true or false, not pydantic's lax 0/1 or "true"
     bill_to_position: str | None = None
+
+    @field_validator("payment_reminder_days", mode="before")
+    @classmethod
+    def _interval(cls, value):
+        if value is not None and type(value) is not int:
+            raise ValueError("Choose 30, 60, 90 or 180 days, or 0 to disable reminders.")
+        return value
 
     @field_validator("print_layout", mode="before")
     @classmethod
@@ -71,6 +81,11 @@ class CustomizationRequest(RequestSchema):
         return value
 
     def apply_to(self, account: LedgerAccount) -> None:
+        if self.payment_reminder_days is not None and self.payment_reminder_days != account.payment_reminder_days:
+            account.payment_reminder_days = self.payment_reminder_days
+            account.payment_reminder_since = utcnow() if self.payment_reminder_days else None
+        if self.per_invoice_payments is not None:
+            account.per_invoice_payments = self.per_invoice_payments
         if self.print_layout is not None:
             account.print_layout = self.print_layout
         if self.show_ship_to is not None:
@@ -94,6 +109,9 @@ class EntryRequest(RequestSchema):
     entry_date: CalendarDate = Field(alias="date")
     amount: Decimal = Field(gt=0, le=MAX_AMOUNT)
     reference: OptionalText = Field(default=None, max_length=64)
+    expected_balance: Decimal | None = None
+    payment_invoice_id: int | None = Field(default=None, gt=0, strict=True)
+    payment_order_id: int | None = Field(default=None, gt=0, strict=True)
     # Payments only (ignored otherwise).
     payment_mode: PaymentMode | None = None
     collected_by: OptionalText = Field(default=None, max_length=120)
@@ -101,6 +119,10 @@ class EntryRequest(RequestSchema):
 
     @model_validator(mode="after")
     def _payment_mode(self):
+        if self.payment_invoice_id and self.payment_order_id:
+            raise ValueError("Select only one invoice or order.")
+        if (self.payment_invoice_id or self.payment_order_id) and self.entry_type != EntryType.PAYMENT:
+            raise ValueError("Only payments can be allocated.")
         if self.entry_type == EntryType.PAYMENT and self.payment_mode is None:
             raise ValueError("Choose how the payment was made.")
         return self
@@ -154,6 +176,8 @@ def account_json(
         **area_json(circle, location),
         # What the retailer owes; negative = paid in advance.
         "balance": balance,
+        "paymentReminderDays": account.payment_reminder_days or 0,
+        "perInvoicePayments": bool(account.per_invoice_payments),
         # The latest day a payment came in, and the total received that day.
         "lastPaymentDate": iso_calendar_date(last_payment[0]) if last_payment else None,
         "lastPaymentAmount": last_payment[1] if last_payment else None,
@@ -183,6 +207,11 @@ def entry_json(entry: LedgerEntry, balance: Decimal | None = None) -> dict:
     debit = entry.entry_type in EntryType.DEBITS
     voided = entry.voided_at is not None
     invoice = entry.invoice if entry.invoice_id is not None else None
+    payment_for = None
+    if entry.payment_invoice_id:
+        payment_for = entry.payment_invoice.invoice_number
+    elif entry.payment_order_id:
+        payment_for = entry.payment_order.reference or f"Order #{entry.payment_order_id}"
     return {
         "id": entry.id,
         "kind": entry.entry_type,
@@ -200,6 +229,9 @@ def entry_json(entry: LedgerEntry, balance: Decimal | None = None) -> dict:
         "isVoided": voided,
         "voidReason": entry.void_reason or "",
         "invoiceId": entry.invoice_id,
+        "paymentInvoiceId": entry.payment_invoice_id,
+        "paymentOrderId": entry.payment_order_id,
+        "paymentFor": payment_for,
         "canVoid": not voided,
     }
 

@@ -533,3 +533,152 @@ def test_the_last_payment_can_be_corrected(api, other_api):
     api.post(f"/api/ledger/entries/{older['id']}/void", {"reason": "Duplicate"})
     assert api.get(f"/api/ledger/accounts/{shop['id']}/payments").json["payments"][0]["id"] == last["id"]
     assert message(older["id"]) == "Only the last payment can be edited."
+
+
+def test_payment_reminder_interval_is_optional_validated_and_retained(app, api):
+    connect_retailer(app, api.supplier["id"], None)
+    [account] = api.get("/api/ledger/accounts").json["items"]
+    assert account["paymentReminderDays"] == 0
+    url = f"/api/ledger/accounts/{account['id']}/customization"
+    for invalid in (True, False, "30", 1, -1, 45, 30.5):
+        assert api.put(url, {"paymentReminderDays": invalid}).status_code == 400
+    for days in (30, 60, 90, 180, 0):
+        assert api.put(url, {"paymentReminderDays": days}).json["paymentReminderDays"] == days
+        assert api.put(url, {"showShipTo": True}).json["paymentReminderDays"] == days
+        assert api.get("/api/ledger/accounts").json["items"][0]["paymentReminderDays"] == days
+
+
+def test_invoice_allocations_are_per_retailer_and_count_once(app, api, other_api):
+    connect_retailer(app, api.supplier["id"], None)
+    invoice = send_invoice(app, api)
+    [account] = api.get("/api/ledger/accounts").json["items"]
+    aid = account["id"]
+    url = f"/api/ledger/accounts/{aid}"
+    day = today(api)
+    pay = {"date": day.isoformat(), "paymentMode": "Upi", "amount": 18}
+    fields = dict(pay, type="Payment", paymentInvoiceId=invoice["id"])
+    assert not account["perInvoicePayments"]
+    assert api.post(url + "/entries", fields).status_code == 400
+    assert api.put(url + "/customization", {"perInvoicePayments": "true"}).status_code == 400
+    assert api.put(url + "/customization", {"perInvoicePayments": True}).json["perInvoicePayments"]
+    assert api.put(url + "/customization", {"showShipTo": True}).json["perInvoicePayments"]
+    assert other_api.post(url + "/entries", fields).status_code == 404
+    assert api.post(url + "/entries", dict(fields, paymentOrderId=1)).status_code == 400
+    assert api.post(url + "/entries", dict(fields, type="OfflineOrder")).status_code == 400
+    first = api.post(url + "/entries", fields)
+    assert first.status_code == 201, first.json
+    assert first.json["paymentFor"] == invoice["invoiceNumber"]
+    assert statement(api, aid, day, day)["entries"][0]["paidAmount"] == 18
+    assert api.post(url + "/entries", dict(fields, amount=100.01)).status_code == 400
+    last = api.post(url + "/entries", dict(fields, amount=100)).json
+    assert api.post(url + "/entries", fields).status_code == 409
+    result = statement(api, aid, day, day)
+    assert result["entries"][0]["paidAmount"] == 118
+    assert result["closingBalance"] == result["account"]["balance"] == 0
+    edit = f"/api/ledger/entries/{last['id']}"
+    assert api.put(edit, dict(pay, amount=101)).status_code == 400
+    assert api.put(edit, pay).status_code == 200
+    assert statement(api, aid, day, day)["entries"][0]["paidAmount"] == 36
+    assert api.post(edit + "/void", {"reason": "Correction"}).status_code == 200
+    assert statement(api, aid, day, day)["entries"][0]["paidAmount"] == 18
+
+
+def test_offline_invoice_can_only_be_paid_via_its_invoice_and_only_while_active(api):
+    account = offline_retailer(api)
+    another = offline_retailer(api, "Other shop")
+    url = f"/api/ledger/accounts/{account['id']}"
+    other_url = f"/api/ledger/accounts/{another['id']}"
+    product = api.product("BILL", stock=5)
+    invoice = api.post(url + "/invoices", {"lines": [{"productId": product["id"], "quantity": 1, "unitPrice": 25}]}).json
+    for path in (url, other_url):
+        api.put(path + "/customization", {"perInvoicePayments": True})
+    day = today(api)
+    [order] = statement(api, account["id"], day, day)["entries"]
+    data = {"type": "Payment", "date": day.isoformat(), "amount": 5, "paymentMode": "Cash"}
+    assert api.post(url + "/entries", dict(data, paymentOrderId=order["id"])).status_code == 400
+    data["paymentInvoiceId"] = invoice["id"]
+    assert api.post(other_url + "/entries", data).status_code == 400
+    payment = api.post(url + "/entries", data).json
+    assert payment["paymentFor"] == invoice["invoiceNumber"]
+    assert api.get(url + "/payments").json["payments"][0]["paymentInvoiceId"] == invoice["id"]
+    assert api.post(f"/api/ledger/entries/{payment['id']}/void", {"reason": "Reversed"}).status_code == 200
+    assert statement(api, account["id"], day, day)["entries"][0]["paidAmount"] == 0
+    assert api.post(f"/api/invoices/{invoice['id']}/cancel", {"reason": "Returned"}).status_code == 200
+    assert api.post(url + "/entries", data).status_code == 400
+
+
+def test_offline_order_payment_reconciles_bulk_payments_across_date_filters(api):
+    day = today(api)
+    prior = day - timedelta(days=1)
+    aid = offline_retailer(api)["id"]
+    url = f"/api/ledger/accounts/{aid}"
+    order = record(api, aid, "OfflineOrder", 90, prior, reference="B-7")
+    record(api, aid, "Payment", 5, day, paymentMode="Cash")
+    other = record(api, offline_retailer(api, "Another")["id"], "OfflineOrder", 90, prior)
+    api.put(url + "/customization", {"perInvoicePayments": True})
+    data = {"type": "Payment", "date": day.isoformat(), "amount": 40, "paymentMode": "Cash"}
+    for bad in (other["id"], 999999):
+        assert api.post(url + "/entries", dict(data, paymentOrderId=bad)).status_code == 400
+    assert api.post(url + "/entries", dict(data, paymentOrderId=order["id"])).json["paymentFor"] == "B-7"
+    result = statement(api, aid, prior, prior)
+    assert result["entries"][0]["paidAmount"] == 45
+    assert result["closingBalance"] == 90 and result["account"]["balance"] == 45
+    api.put(url + "/customization", {"perInvoicePayments": False})
+    assert "paidAmount" not in statement(api, aid, prior, prior)["entries"][0]
+    assert api.post(url + "/entries", data).status_code == 201
+    api.put(url + "/customization", {"perInvoicePayments": True})
+    assert statement(api, aid, prior, prior)["entries"][0]["paidAmount"] == 85
+
+
+def test_bulk_before_toggle_and_stale_or_excess_invoice_payments(api):
+    day = today(api)
+    aid = offline_retailer(api)["id"]
+    url = f"/api/ledger/accounts/{aid}"
+    record(api, aid, "OpeningBalance", 6000, day)
+    order = record(api, aid, "OfflineOrder", 4000, day)
+    bulk = record(api, aid, "Payment", 8000, day, paymentMode="Cash", expectedBalance=10000)
+    payment = {"type": "Payment", "date": day.isoformat(), "paymentMode": "Cash", "amount": 4000}
+    for enabled in (True, False, True):
+        api.put(url + "/customization", {"perInvoicePayments": enabled})
+        result = statement(api, aid, day, day)
+        assert result["closingBalance"] == 2000
+        assert result["totalCredit"] == 8000
+        assert len(result["entries"]) == 3
+        assert result["entries"][2]["id"] == bulk["id"]
+        if enabled:
+            assert result["entries"][1]["paidAmount"] == 2000
+    invoice = dict(payment, paymentOrderId=order["id"])
+    assert api.post(url + "/entries", invoice).status_code == 400
+    assert api.post(url + "/entries", dict(invoice, amount=1000, expectedBalance=2000)).status_code == 201
+    assert api.post(url + "/entries", dict(invoice, amount=1000, expectedBalance=2000)).status_code == 409
+    assert api.post(url + "/entries", dict(payment, amount=1000, expectedBalance=2000)).status_code == 409
+    assert api.post(url + "/entries", dict(payment, amount=1000, expectedBalance=1000)).status_code == 201
+    assert api.post(url + "/entries", invoice).status_code == 409
+    result = statement(api, aid, day, day)
+    assert result["closingBalance"] == 0 and result["entries"][1]["paidAmount"] == 4000
+
+
+def test_direct_payments_survive_bulk_reversal_and_advance_covers_future_orders(api):
+    day = today(api)
+    prior = day - timedelta(days=1)
+    aid = offline_retailer(api)["id"]
+    url = f"/api/ledger/accounts/{aid}"
+    first = record(api, aid, "OfflineOrder", 100, prior)
+    second = record(api, aid, "OfflineOrder", 60, day)
+    api.put(url + "/customization", {"perInvoicePayments": True})
+    record(api, aid, "Payment", 20, day, paymentMode="Cash", paymentOrderId=second["id"])
+    bulk = record(api, aid, "Payment", 120, day, paymentMode="Cash")
+    def paid():
+        return [r["paidAmount"] for r in statement(api, aid, prior, day)["entries"] if "paidAmount" in r]
+    assert paid() == [100, 40]
+    assert api.post(f"/api/ledger/entries/{bulk['id']}/void", {"reason": "Reversed"}).status_code == 200
+    assert paid() == [0, 20]
+    advance = record(api, aid, "Payment", 170, day, paymentMode="Cash", expectedBalance=140)
+    assert statement(api, aid, prior, day)["closingBalance"] == -30
+    record(api, aid, "OfflineOrder", 80, day)
+    assert paid() == [100, 60, 30]
+    edit = {"date": day.isoformat(), "paymentMode": "Cash", "amount": 50}
+    assert api.put(f"/api/ledger/entries/{advance['id']}", edit).status_code == 200
+    assert paid() == [50, 20, 0]
+    assert api.post(f"/api/ledger/entries/{first['id']}/void", {"reason": "Returned"}).status_code == 200
+    assert paid() == [60, 10]

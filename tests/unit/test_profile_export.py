@@ -240,6 +240,9 @@ def test_the_owners_account_sheet_is_the_business_then_their_own_user(call, busi
     assert account == {
         "Supplier code": supplier.supplier_code,
         "Company name": "Acme Traders",
+        "Trading currency": "INR",
+        "UPI ID": None,
+        "UPI merchant name": None,
         "Contact person": "Asha Verma",
         "Email": supplier.email,
         "Phone": "+91 98765 43210",

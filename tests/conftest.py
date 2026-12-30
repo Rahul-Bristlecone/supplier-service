@@ -118,7 +118,7 @@ def registration(email="acme@example.com", company="Acme Traders", **extra) -> d
     return {"companyName": company, "contactPerson": "Asha Verma", "email": email, "password": PASSWORD,
             "phone": "+91 98765 43210", "address": "42 Industrial Estate", "city": "Pune", "state": "Maharashtra",
             "country": "India", "postalCode": "411001", "gstNumber": "27abcde1234f1z5",
-            "privacyPolicyVersion": PRIVACY_POLICY_VERSION, **extra}
+            "tradingCurrency": "INR", "privacyPolicyVersion": PRIVACY_POLICY_VERSION, **extra}
 
 
 def register(client, email="acme@example.com", company="Acme Traders", *, verify=True) -> dict:

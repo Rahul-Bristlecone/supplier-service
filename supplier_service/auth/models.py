@@ -17,6 +17,9 @@ class Supplier(BaseModel):
     id = db.Column(db.Integer, primary_key=True)
     supplier_code = db.Column(db.String(32), unique=True, nullable=False, index=True)
     company_name = db.Column(db.String(255), nullable=False)
+    trading_currency = db.Column(db.String(3), nullable=False, default="INR", server_default="INR")
+    upi_id = db.Column(db.String(129))
+    upi_merchant_name = db.Column(db.String(30))
     contact_person = db.Column(db.String(255), nullable=False)
     email = db.Column(db.String(255), nullable=False, unique=True, index=True)
     phone = db.Column(db.String(50), nullable=False)
@@ -30,6 +33,7 @@ class Supplier(BaseModel):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     # When the supplier proved the email address with a code (auth/email_codes.py); NULL while the registration is
     # pending, which keeps the supplier from signing in and out of the retailers' directory. Naive UTC.
+    billing_started_at = db.Column(db.DateTime(timezone=True), nullable=True)
     email_verified_at = db.Column(db.DateTime, nullable=True)
     # The business logo uploaded at registration (auth/logo.py), or both NULL. Deferred: every authenticated request
     # loads the supplier, and only GET /api/supplier/profile/logo needs the bytes.
