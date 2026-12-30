@@ -1,5 +1,7 @@
+import tomllib
 from base64 import b64decode, b64encode
 from io import BytesIO
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import qrcode
@@ -9,6 +11,16 @@ from PIL import Image
 from conftest import login, registration, verify_email
 
 PATH = "/api/supplier/profile/upi"
+
+
+def test_qr_dependencies_match_the_runtime_image():
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    runtime = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    for package in ("qrcode", "zxing-cpp"):
+        pins = [line for line in runtime if line.startswith(f"{package}==")]
+        assert len(pins) == 1
+        assert pins[0] in project["dependencies"]
 
 
 def qr(text):
