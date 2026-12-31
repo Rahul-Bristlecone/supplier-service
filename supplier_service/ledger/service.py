@@ -66,7 +66,12 @@ _TOTALS_FIELD = {
 }
 
 
-def totals(supplier_id: int, start: date | None = None, end: date | None = None, account_id: int | None = None) -> dict[int, Totals]:
+# Single-account statements and bounded sets of accounts (filtered lists and page details).
+def _account_filter(account_id: int | list[int]):
+    return LedgerAccount.id.in_(account_id) if isinstance(account_id, list) else LedgerAccount.id == account_id
+
+
+def totals(supplier_id: int, start: date | None = None, end: date | None = None, account_id: int | list[int] | None = None) -> dict[int, Totals]:
     """Per account id: what counts on business days start <= day < end (None = unbounded)."""
     result: dict[int, Totals] = defaultdict(Totals)
 
@@ -89,8 +94,8 @@ def totals(supplier_id: int, start: date | None = None, end: date | None = None,
         recorded = recorded.where(LedgerEntry.entry_date < end)
         online = online.where(Invoice.invoice_date < day_start(end))
     if account_id is not None:
-        recorded = recorded.where(LedgerAccount.id == account_id)
-        online = online.where(LedgerAccount.id == account_id)
+        recorded = recorded.where(_account_filter(account_id))
+        online = online.where(_account_filter(account_id))
 
     for entry_account, entry_type, amount in db.session.execute(recorded):
         setattr(result[entry_account], _TOTALS_FIELD[entry_type], amount or ZERO)
@@ -99,17 +104,17 @@ def totals(supplier_id: int, start: date | None = None, end: date | None = None,
     return result
 
 
-def _counted(supplier_id: int, entry_type: str, account_id: int | None):
+def _counted(supplier_id: int, entry_type: str, account_id: int | list[int] | None):
     """WHERE clause: the supplier's non-voided entries of one type (optionally one account's)."""
     clause = and_(
         LedgerAccount.supplier_id == supplier_id,
         LedgerEntry.entry_type == entry_type,
         LedgerEntry.voided_at.is_(None),
     )
-    return clause if account_id is None else and_(clause, LedgerAccount.id == account_id)
+    return clause if account_id is None else and_(clause, _account_filter(account_id))
 
 
-def last_payments(supplier_id: int, account_id: int | None = None) -> dict[int, tuple[date, Decimal]]:
+def last_payments(supplier_id: int, account_id: int | list[int] | None = None) -> dict[int, tuple[date, Decimal]]:
     """Per account id: the latest day a payment was received, and the total received that day."""
     latest = (
         select(LedgerEntry.account_id, func.max(LedgerEntry.entry_date).label("day"))
@@ -128,7 +133,7 @@ def last_payments(supplier_id: int, account_id: int | None = None) -> dict[int, 
     return {account: (day, amount) for account, day, amount in rows}
 
 
-def opening_balances(supplier_id: int, account_id: int | None = None) -> dict[int, tuple[date, Decimal]]:
+def opening_balances(supplier_id: int, account_id: int | list[int] | None = None) -> dict[int, tuple[date, Decimal]]:
     """Per account id: its opening balance and date. Linking two accounts can leave two: their total, from the earlier date."""
     rows = db.session.execute(
         select(LedgerEntry.account_id, func.min(LedgerEntry.entry_date), func.sum(LedgerEntry.amount))

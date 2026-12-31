@@ -175,6 +175,9 @@ def test_the_summary_and_day_book_count_only_their_circle(call, supplier, salesm
         ledger_entry(account, EntryType.PAYMENT, amount, today, payment_mode="Cash")
 
     mine = call("GET", "/api/ledger/summary", as_=salesman).json
+    page = call("GET", "/api/ledger/accounts?includeSummary=true&pageSize=1", as_=salesman).json
+    assert page["summary"] == mine
+    assert page["totalCount"] == mine["accountCount"] and len(page["items"]) == 1
     business = call("GET", "/api/ledger/summary").json
     day_book = call("GET", "/api/ledger/daybook", as_=salesman).json
 

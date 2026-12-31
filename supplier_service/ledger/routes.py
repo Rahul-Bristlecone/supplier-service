@@ -122,26 +122,12 @@ def _purchased_invoice_line():
     )
 
 
-def _accounts_with_product(product_id: int) -> set[int]:
-    visible_accounts = _visible_rows().with_only_columns(LedgerAccount.id).subquery()
-    return set(db.session.scalars(
-        select(LedgerAccount.id)
-        .join(Invoice, _invoice_account_match())
-        .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
-        .where(
-            Invoice.supplier_id == current_supplier().id,
-            InvoiceLine.product_id == product_id,
-            _purchased_invoice_line(),
-            LedgerAccount.id.in_(select(visible_accounts.c.id)),
-        )
-    ))
-
-
-def _accounts(search: str | None = None) -> list[dict]:
-    """Every account (online ones created as needed) with its balance, by name."""
+def _matching_rows():
+    """Apply visibility, text and area filters before fetching any account details."""
     supplier_id = current_supplier().id
     ensure_online_accounts(supplier_id)
     stmt = _visible_rows()
+    search = search_term()
     if search:
         stmt = stmt.where(
             matches(
@@ -149,14 +135,42 @@ def _accounts(search: str | None = None) -> list[dict]:
                 Circle.name, CircleLocation.name,
             )
         )
-    balances = totals(supplier_id)
-    paid = last_payments(supplier_id)
-    openings = opening_balances(supplier_id)
-    accounts = [
-        account_json(account, retailer, circle, location, balances[account.id].net, paid.get(account.id), openings.get(account.id))
-        for account, retailer, circle, location in db.session.execute(stmt)
-    ]
-    return sorted(accounts, key=lambda a: (a["name"].lower(), a["id"]))
+    for key, column in (("circleId", Circle.id), ("locationId", CircleLocation.id)):
+        if (wanted := request.args.get(key, type=int)) is not None:
+            stmt = stmt.where(column == wanted)
+    if (kind := request.args.get("type")) in ("online", "offline"):
+        stmt = stmt.where(LedgerAccount.retailer_id.is_not(None) if kind == "online" else LedgerAccount.retailer_id.is_(None))
+    if (product_id := request.args.get("productId", type=int)) is not None:
+        purchased = (
+            select(LedgerAccount.id)
+            .join(Invoice, _invoice_account_match())
+            .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
+            .where(Invoice.supplier_id == supplier_id, InvoiceLine.product_id == product_id, _purchased_invoice_line())
+        )
+        stmt = stmt.where(LedgerAccount.id.in_(purchased))
+    return stmt
+
+
+def _filtered_accounts() -> list[dict]:
+    """Only the fields needed to sort, page and total the filtered list. Keep Python's natural A/C order."""
+    rows = db.session.execute(_matching_rows().with_only_columns(
+        LedgerAccount.id, LedgerAccount.account_no, LedgerAccount.name, LedgerAccount.retailer_id, Retailer.business_name,
+    )).all()
+    if not rows:
+        return []
+    # Keep IN lists bounded even when a supplier has many thousands of accounts.
+    ids = [row.id for row in rows] if len(rows) <= 200 else None
+    balances = totals(current_supplier().id, account_id=ids)
+    dues_only = request.args.get("dues") == "true"
+    accounts = []
+    for account_id, number, name, retailer_id, business in rows:
+        balance = balances[account_id].net
+        if not dues_only or balance > 0:
+            accounts.append({
+                "id": account_id, "accountNo": number or "", "balance": balance,
+                "name": business if business is not None else name or f"Retailer #{retailer_id}",
+            })
+    return accounts
 
 
 def _owned_row(account_id: int):
@@ -201,7 +215,7 @@ def _character_order(character: str) -> tuple[int, int]:
     return ord(upper if len(upper) == 1 else character), 0
 
 
-def _sort(accounts: list[dict]) -> list[dict]:
+def _sort(accounts: list[dict], last_paid: dict) -> list[dict]:
     """By A/C No. (account_number_order), or sortBy=balance | lastPayment, sortDir=asc|desc. Ties stay in A/C No.
     order (the sorts are stable).
 
@@ -213,47 +227,56 @@ def _sort(accounts: list[dict]) -> list[dict]:
         case "balance":
             accounts.sort(key=lambda a: a["balance"], reverse=descending)
         case "lastPayment":
-            # By day, then that day's amount (ISO dates sort as text). Never paid goes last either way.
-            paid = [a for a in accounts if a["lastPaymentDate"]]
-            paid.sort(key=lambda a: (a["lastPaymentDate"], a["lastPaymentAmount"]), reverse=descending)
-            accounts = paid + [a for a in accounts if not a["lastPaymentDate"]]
+            # Values are (day, amount). Never paid goes last in either direction.
+            paid = [a for a in accounts if a["id"] in last_paid]
+            paid.sort(key=lambda a: last_paid[a["id"]], reverse=descending)
+            accounts = paid + [a for a in accounts if a["id"] not in last_paid]
         case _:
             if descending:
                 accounts.reverse()
     return accounts
 
 
-def _filtered_accounts() -> list[dict]:
-    """The accounts the request's search and filters match, by name: circleId and locationId (an online retailer's
-    own), type=online|offline, dues=true (balance above zero), productId (has a non-cancelled invoice line). Used by
-    the list and summary, so they agree."""
-    accounts = _accounts(search_term())
-    for key in ("circleId", "locationId"):
-        if (wanted := request.args.get(key, type=int)) is not None:
-            accounts = [a for a in accounts if a[key] == wanted]
-    if (product_id := request.args.get("productId", type=int)) is not None:
-        with_product = _accounts_with_product(product_id)
-        accounts = [a for a in accounts if a["id"] in with_product]
-    if (kind := request.args.get("type")) in ("online", "offline"):
-        accounts = [a for a in accounts if a["isOnline"] == (kind == "online")]
-    if request.args.get("dues") == "true":
-        accounts = [a for a in accounts if a["balance"] > 0]
-    return accounts
-
-
 @bp.get("/ledger/accounts")
 @requires(Permission.LEDGER_VIEW)
 def list_accounts():
-    """Paged, with search and filters (see _filtered_accounts). See _sort for the order: by A/C No. unless a column
-    sort is asked for."""
-    return paginate_list(_sort(_filtered_accounts()))
+    """The optional summary uses exactly the balances that determine this page's order and membership."""
+    accounts = _filtered_accounts()
+    supplier_id = current_supplier().id
+    by_payment = request.args.get("sortBy") == "lastPayment"
+    paid = last_payments(supplier_id) if by_payment and accounts else {}
+    page = paginate_list(_sort(accounts, paid))
+    if request.args.get("includeSummary") == "true":
+        page["summary"] = _summary(accounts)
+
+    ids = [item["id"] for item in page["items"]]
+    if ids:
+        if not by_payment:
+            paid = last_payments(supplier_id, ids)
+        openings = opening_balances(supplier_id, ids)
+        # Reapply visibility when loading contact details. Preserve the order of the selected page.
+        rows = {row[0].id: row for row in db.session.execute(_visible_rows().where(LedgerAccount.id.in_(ids)))}
+        page["items"] = [
+            account_json(*rows[item["id"]], item["balance"], paid.get(item["id"]), openings.get(item["id"]))
+            for item in page["items"] if item["id"] in rows
+        ]
+    return page
 
 
 @bp.get("/ledger/accounts/all")
 @requires(Permission.LEDGER_VIEW)
 def all_accounts():
     """Every account, by name, for pickers."""
-    return _accounts()
+    supplier_id = current_supplier().id
+    ensure_online_accounts(supplier_id)
+    balances = totals(supplier_id)
+    paid = last_payments(supplier_id)
+    openings = opening_balances(supplier_id)
+    accounts = [
+        account_json(account, retailer, circle, location, balances[account.id].net, paid.get(account.id), openings.get(account.id))
+        for account, retailer, circle, location in db.session.execute(_visible_rows())
+    ]
+    return sorted(accounts, key=lambda a: (a["name"].lower(), a["id"]))
 
 
 @bp.get("/ledger/products")
@@ -286,8 +309,11 @@ def ledger_summary():
     """accountCount, accountsWithDues and totalDue: the retailers the list shows for the same search and filters
     (see _filtered_accounts; every retailer without any). todayOrders and todayPayments: the whole business, today
     (business day), whatever the filters; for a Salesman, their circle's retailers."""
-    balances = [account["balance"] for account in _filtered_accounts()]
-    dues = [balance for balance in balances if balance > 0]
+    return _summary(_filtered_accounts())
+
+
+def _summary(accounts: list[dict]) -> dict:
+    dues = [account["balance"] for account in accounts if account["balance"] > 0]
     today = business_today()
     by_account = totals(current_supplier().id, start=today, end=today + timedelta(days=1))
     if ledger_circle() is not None:
@@ -296,7 +322,7 @@ def ledger_summary():
     day = by_account.values()
     return {
         "date": iso_calendar_date(today),
-        "accountCount": len(balances),
+        "accountCount": len(accounts),
         "accountsWithDues": len(dues),
         "totalDue": sum(dues, ZERO),
         "todayOrders": sum((t.online_orders + t.offline_orders for t in day), ZERO),
