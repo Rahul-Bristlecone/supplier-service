@@ -206,11 +206,15 @@ def test_ledger_reads_dont_query_per_account_or_entry(statements, supplier, cata
     urls = [
         "/api/ledger/accounts", f"/api/ledger/accounts?productId={catalogue[0].id}",
         "/api/ledger/accounts/all", "/api/ledger/products", "/api/ledger/summary",
+        "/api/ledger/accounts?includeSummary=true",
         f"/api/ledger/summary?productId={catalogue[0].id}", "/api/ledger/daybook",
         f"/api/ledger/accounts/{shop.id}/statement?from=2020-01-01", f"/api/ledger/accounts/{shop.id}/statement?all=true",
         f"/api/ledger/accounts/{shop.id}/payments",
     ]
     before = counts(statements, urls)
+
+    combined = statements("/api/ledger/accounts?includeSummary=true")
+    assert combined < statements("/api/ledger/accounts") + statements("/api/ledger/summary")
 
     add_history(6)
     add_accounts([f"Shop {n}" for n in range(10)])

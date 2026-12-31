@@ -453,6 +453,13 @@ def test_the_summary_follows_the_list_filters(app, api):
     assert summary("search=nobody") == (0, 0, 0)
     assert summary("sortBy=balance&sortDir=asc&page=2&pageSize=1") == summary()
 
+    # An opted-in page gets identical rows and totals, including off-page dues and empty results.
+    for query in ("sortBy=balance&page=2&pageSize=1", "sortBy=lastPayment", "search=absent",
+                  f"circleId={east['id']}&type=offline&dues=true", f"locationId={laxmi_nagar}", "type=online"):
+        combined = api.get(f"/api/ledger/accounts?{query}&includeSummary=true").json
+        assert combined.pop("summary") == api.get(f"/api/ledger/summary?{query}").json
+        assert combined == api.get(f"/api/ledger/accounts?{query}").json
+
     # Each filter's totals match the list it filters.
     for query in (f"circleId={east['id']}", "type=offline", "search=mart"):
         listed = api.get(f"/api/ledger/accounts?{query}&pageSize=100").json["items"]

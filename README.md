@@ -120,6 +120,7 @@ All endpoints except login, register, refresh, logout, verify-email (and its res
 ### Retailer Balances: product filter
 
 - `GET api/ledger/products` (`ledger.view`) returns a JSON array of `{ id, productCode, name }` choices. A product appears when a visible retailer has a positive invoiced quantity for it on a non-draft, non-cancelled invoice. Inactive products remain available when their invoices qualify.
+- `GET api/ledger/accounts?includeSummary=true` returns the page with an additional `summary` object matching `GET api/ledger/summary` for the same filters. The default page response is unchanged. Use the combined read when opening or refreshing Retailer Balances or changing filters. Paging and sorting alone can reuse those totals.
 - `GET api/ledger/accounts?productId={id}` and `GET api/ledger/summary?productId={id}` accept an optional product ID from that list. They include only visible retailer accounts with at least one matching invoice line; the list's other filters also apply. A Salesman can see only their circle's products and retailers. The summary's account count, retailers with dues and total due follow the filter; today's orders and collections do not.
 - This is invoice purchase history, not a report of the retailer's current stock.
 

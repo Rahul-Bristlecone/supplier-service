@@ -69,6 +69,8 @@ def test_product_filter_matches_non_cancelled_invoice_lines(call, supplier):
     choices = call("GET", "/api/ledger/products")
     filtered = call("GET", f"/api/ledger/accounts?productId={cola.id}")
     summary = call("GET", f"/api/ledger/summary?productId={cola.id}")
+    combined = call("GET", f"/api/ledger/accounts?productId={cola.id}&includeSummary=true").json
+    assert combined == {**filtered.json, "summary": summary.json}
 
     assert [(item["id"], item["productCode"]) for item in choices.json] == [
         (cola.id, "COLA"), (chips.id, "CHIPS"),
