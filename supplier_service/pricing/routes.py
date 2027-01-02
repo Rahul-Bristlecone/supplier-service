@@ -1,12 +1,12 @@
 from datetime import datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
-from flask import Blueprint
+from flask import Blueprint, request
 from pydantic import Field, model_validator
 from sqlalchemy import and_, func, select
 
 from supplier_service.auth.roles import Permission, requires
-from supplier_service.catalogue.models import Product
+from supplier_service.catalogue.models import Category, Product
 from supplier_service.catalogue.routes import owned_product
 from supplier_service.common.base_model import clashes, utcnow
 from supplier_service.common.errors import ApiError, not_found
@@ -22,6 +22,7 @@ from supplier_service.common.http import (
     parse_body,
     record_status,
     search_term,
+    sort_descending,
 )
 from supplier_service.common.security import current_supplier, require_supplier
 from supplier_service.extensions.database import db
@@ -158,20 +159,24 @@ def deactivate_price_group(group_id: int):
 def price_matrix():
     """The Price Groups grid: active products (paged, searchable), each with its price in every group.
 
-    items: [{ productId, productCode, productName, prices: { "<groupId>": price } }]; a group with no
-    price for the product has no key.
+    Only category supports sorting. Product code breaks ties and is the default order.
     """
     supplier_id = current_supplier().id
     stmt = (
-        select(Product)
+        select(Product.id, Product.product_code, Product.product_name, Product.description, Category.category_name)
+        .outerjoin(Category, and_(Category.id == Product.category_id, Category.supplier_id == supplier_id))
         .where(Product.supplier_id == supplier_id, Product.is_active.is_(True))
-        .order_by(Product.product_code, Product.id)
     )
+    if request.args.get("sortBy") == "category":
+        category = func.lower(Category.category_name)
+        stmt = stmt.order_by((category.desc() if sort_descending() else category.asc()).nulls_last())
+    stmt = stmt.order_by(Product.product_code, Product.id)
     if term := search_term():
         stmt = stmt.where(matches(term, Product.product_name, Product.product_code))
     page = paginate(stmt, lambda product: {
-        "productId": product.id, "productCode": product.product_code, "productName": product.product_name, "prices": {},
-    })
+        "productId": product.id, "productCode": product.product_code, "productName": product.product_name,
+        "categoryName": product.category_name or "", "description": product.description or "", "prices": {},
+    }, scalars=False)
     prices = {item["productId"]: item["prices"] for item in page["items"]}
     if prices:
         rows = db.session.execute(
