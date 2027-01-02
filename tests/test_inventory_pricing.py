@@ -89,7 +89,8 @@ def test_price_matrix_lists_every_active_product_with_its_group_prices(api):
     assert matrix["totalCount"] == 2  # new products show at once; deactivated ones don't
     rows = {row["productCode"]: row for row in matrix["items"]}
     assert rows["COLA"]["prices"] == {str(standard["id"]): 45, str(gold["id"]): 42.75}
-    assert rows["CHIPS"] == {"productId": chips["id"], "productCode": "CHIPS", "productName": "Chips", "prices": {}}
+    assert rows["CHIPS"] == {"productId": chips["id"], "productCode": "CHIPS", "productName": "Chips",
+                             "categoryName": "Cat CHIPS", "description": "", "prices": {}}
     assert [row["productCode"] for row in api.get("/api/pricegroups/matrix?search=col").json["items"]] == ["COLA"]
 
     # Clearing a cell removes the group's price (and is a no-op when there is none).
@@ -120,3 +121,21 @@ def test_retailer_block_and_activate(app, api):
     assert api.post("/api/retailers/7/activate").json["status"] == "Active"
     assert api.get("/api/retailers?search=harbor").json["items"][0]["id"] == 7
     assert api.post("/api/retailers/8/block").status_code == 404
+
+
+def test_matrix_sorts_only_by_category_across_pages(api):
+    tea = api.category("tea")["id"]
+    fruit = api.category("Fruit")["id"]
+    api.product("AA", "Green Tea", category_id=tea)
+    api.product("CC", "Apple", category_id=fruit)
+    api.product("BB", "Pear", category_id=fruit)
+
+    def codes(query):
+        page = api.get("/api/pricegroups/matrix?" + query).json
+        return [row["productCode"] for row in page["items"]]
+
+    assert codes("") == codes("sortBy=name&sortDir=desc") == ["AA", "BB", "CC"]
+    assert codes("sortBy=category&sortDir=asc&pageSize=2") == ["BB", "CC"]
+    assert codes("sortBy=category&sortDir=asc&pageSize=2&page=2") == ["AA"]
+    assert codes("sortBy=category&sortDir=desc") == ["AA", "BB", "CC"]
+    assert codes("search=ea&sortBy=category") == ["BB", "AA"]
